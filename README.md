@@ -70,7 +70,7 @@ claude plugin install compact-ops@compact-ops-local
 | `COMPACT_OPS_PRIMARY_BACKEND` | `claude -p --model claude-sonnet-5 ...` | state 生成の primary コマンド。空文字列で skip |
 | `COMPACT_OPS_FALLBACK_BACKEND` | `claude -p --model claude-haiku-4-5-20251001 ...` | fallback コマンド。空文字列で skip |
 | `COMPACT_OPS_WARN_THRESHOLD` | `60` | 使用率警告の閾値 (%) |
-| `COMPACT_OPS_CONTEXT_WINDOW` | `200000` | 使用率計算に使う context window トークン数 |
+| `COMPACT_OPS_CONTEXT_WINDOW` | `auto` | 使用率計算に使う context window トークン数。`auto` は 200k から始め、セッション内で 200k 超の使用量 (または直近 compact の `preTokens`) を観測したら 1M とみなす。1M モデルで最初から正確に測りたい場合は `1000000` を明示 |
 | `COMPACT_OPS_RESUME_MAX_AGE_HOURS` | `72` | resume 復旧で拾う state の鮮度上限 |
 | `COMPACT_OPS_TRANSCRIPT_MODE` | `incremental` | `incremental` / `head-tail` / `tail` |
 | `COMPACT_OPS_TRANSCRIPT_HEAD_TURNS` | `5` | head 側で切り出す turn 数 |

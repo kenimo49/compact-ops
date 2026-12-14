@@ -4,7 +4,8 @@
 # compact-plus delegates threshold detection to a statusline script that lives
 # in the author's separate dotfiles repo, so the warning never fires on a
 # plugin-only install. compact-ops computes usage directly from the transcript:
-# the newest main-chain assistant message carries message.usage, and
+# the newest main-chain assistant message (after the last compact_boundary)
+# carries message.usage, and
 # input + cache_read + cache_creation tokens ≈ current context footprint.
 #
 # When usage >= COMPACT_OPS_WARN_THRESHOLD (default 60%), inject a one-shot
@@ -23,7 +24,7 @@ source "$SCRIPT_DIR/lib.sh"
 COMPACT_OPS_HOOK="userpromptsubmit-warn"
 
 COMPACT_OPS_WARN_THRESHOLD="${COMPACT_OPS_WARN_THRESHOLD:-60}"
-COMPACT_OPS_CONTEXT_WINDOW="${COMPACT_OPS_CONTEXT_WINDOW:-200000}"
+COMPACT_OPS_CONTEXT_WINDOW="${COMPACT_OPS_CONTEXT_WINDOW:-auto}"
 
 INPUT=$(cat)
 SESSION_ID=$(read_hook_field "$INPUT" '.session_id')
@@ -39,16 +40,43 @@ command -v jq >/dev/null 2>&1 || exit 0
 WARNED_MARKER="$MARKER_ROOT/warned/$SESSION_ID"
 [[ -f "$WARNED_MARKER" ]] && exit 0
 
-# Newest main-chain assistant usage. fromjson? skips malformed lines instead
-# of aborting the stream; sidechain (subagent) usage is not the main context.
-TOKENS=$(tail -n 400 "$TRANSCRIPT_PATH" 2>/dev/null | jq -rR '
-  fromjson?
-  | select(.type == "assistant" and ((.isSidechain // false) | not))
-  | .message.usage? // empty
-  | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)
-' 2>/dev/null | tail -n 1)
+# Newest main-chain assistant usage, plus the largest usage seen in the tail.
+# fromjson? skips malformed lines instead of aborting the stream; sidechain
+# (subagent) usage is not the main context.
+# A compact_boundary clears the newest usage: right after /compact the
+# transcript (append-only) still ends with the pre-compact assistant turn, and
+# reading it would re-fire the warning on the very first post-compact prompt.
+read -r TOKENS MAX_TOKENS < <(tail -n 400 "$TRANSCRIPT_PATH" 2>/dev/null | jq -nrR '
+  reduce (inputs | fromjson?) as $e ({tok: null, max: 0};
+    if $e.type == "system" and $e.subtype == "compact_boundary" then
+      .tok = null
+    elif $e.type == "assistant" and (($e.isSidechain // false) | not) and ($e.message.usage? != null) then
+      ($e.message.usage | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)) as $t
+      | .tok = $t
+      | .max = ([.max, $t] | max)
+    else . end)
+  | "\(.tok // "none") \(.max)"
+' 2>/dev/null)
 
+# No assistant turn since the last compact: nothing current to measure.
 [[ "$TOKENS" =~ ^[0-9]+$ ]] || exit 0
+
+# Context window: an explicit COMPACT_OPS_CONTEXT_WINDOW wins. Otherwise
+# (auto) assume 200k, and switch to 1M once this session has been observed
+# above 200k (the model name in the transcript does not say which it is).
+# The last boundary's preTokens covers sessions whose large turns have
+# already scrolled out of the tail window.
+if [[ "$COMPACT_OPS_CONTEXT_WINDOW" == "auto" ]]; then
+  PRE_TOKENS=$(grep -F '"compact_boundary"' "$TRANSCRIPT_PATH" 2>/dev/null | tail -n 1 \
+    | jq -r '.compactMetadata.preTokens // 0' 2>/dev/null)
+  [[ "$PRE_TOKENS" =~ ^[0-9]+$ ]] || PRE_TOKENS=0
+  [[ "$MAX_TOKENS" =~ ^[0-9]+$ ]] || MAX_TOKENS=0
+  if (( MAX_TOKENS > 200000 || PRE_TOKENS > 200000 )); then
+    COMPACT_OPS_CONTEXT_WINDOW=1000000
+  else
+    COMPACT_OPS_CONTEXT_WINDOW=200000
+  fi
+fi
 [[ "$COMPACT_OPS_CONTEXT_WINDOW" =~ ^[0-9]+$ && "$COMPACT_OPS_CONTEXT_WINDOW" -gt 0 ]] || exit 0
 
 PCT=$((TOKENS * 100 / COMPACT_OPS_CONTEXT_WINDOW))

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (2026-12-14)
+
+- **compact 直後の誤警告を修正** ([#1](https://github.com/kenimo49/compact-ops/issues/1)): 使用率警告が transcript 末尾に残った compact 前の assistant usage を読み、`/compact` 直後の最初の発話で再び `/compact` を促していた。最新の `compact_boundary` 以降の usage だけを見るようにし、boundary 以降に応答がなければ警告しない
+- **`COMPACT_OPS_CONTEXT_WINDOW` の既定を `auto` に**: 200k 固定だと 1M コンテキストでは compact 直後の基礎量だけで約 50% になり、早期に警告が出ていた。セッション内で 200k 超の使用量 (または直近 boundary の `preTokens`) を観測したら 1M とみなす。明示した値は従来どおり優先
+
 ## 0.2.0 (2026-07-07)
 
 自分のコードレビュー × codex 二段レビューの統合リストから、public 化前提の堅牢化を一括適用。
