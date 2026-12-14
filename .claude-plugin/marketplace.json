@@ -5,13 +5,13 @@
   },
   "metadata": {
     "description": "Local marketplace for the compact-ops plugin.",
-    "version": "0.2.0"
+    "version": "0.2.1"
   },
   "plugins": [
     {
       "name": "compact-ops",
       "description": "Self-contained session state preservation for Claude Code context compaction.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": {
         "name": "ken imoto"
       },
