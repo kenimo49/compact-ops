@@ -47,7 +47,7 @@ WARNED_MARKER="$MARKER_ROOT/warned/$SESSION_ID"
 # transcript (append-only) still ends with the pre-compact assistant turn, and
 # reading it would re-fire the warning on the very first post-compact prompt.
 read -r TOKENS MAX_TOKENS < <(tail -n 400 "$TRANSCRIPT_PATH" 2>/dev/null | jq -nrR '
-  reduce (inputs | fromjson?) as $e ({tok: null, max: 0};
+  reduce (inputs | fromjson? | select(type == "object")) as $e ({tok: null, max: 0};
     if $e.type == "system" and $e.subtype == "compact_boundary" then
       .tok = null
     elif $e.type == "assistant" and (($e.isSidechain // false) | not) and ($e.message.usage? != null) then
@@ -67,8 +67,12 @@ read -r TOKENS MAX_TOKENS < <(tail -n 400 "$TRANSCRIPT_PATH" 2>/dev/null | jq -n
 # The last boundary's preTokens covers sessions whose large turns have
 # already scrolled out of the tail window.
 if [[ "$COMPACT_OPS_CONTEXT_WINDOW" == "auto" ]]; then
-  PRE_TOKENS=$(grep -F '"compact_boundary"' "$TRANSCRIPT_PATH" 2>/dev/null | tail -n 1 \
-    | jq -r '.compactMetadata.preTokens // 0' 2>/dev/null)
+  # grep is only a prefilter: tool calls/results that mention the string match
+  # too, so keep real boundary entries before taking the last one.
+  PRE_TOKENS=$(grep -F '"compact_boundary"' "$TRANSCRIPT_PATH" 2>/dev/null | jq -rR '
+    fromjson? | select(type == "object" and .type == "system" and .subtype == "compact_boundary")
+    | .compactMetadata.preTokens // 0
+  ' 2>/dev/null | tail -n 1)
   [[ "$PRE_TOKENS" =~ ^[0-9]+$ ]] || PRE_TOKENS=0
   [[ "$MAX_TOKENS" =~ ^[0-9]+$ ]] || MAX_TOKENS=0
   if (( MAX_TOKENS > 200000 || PRE_TOKENS > 200000 )); then
